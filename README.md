@@ -98,7 +98,7 @@ O client expõe um struct por recurso:
 | --- | --- |
 | `client.Customers` | `Upsert`, `Create`, `UpsertAddress`, `UpsertProfessionalData` |
 | `client.Simulations` | `GetFinancingRange`, `GetRefinancingRange`, `CreateFinancing`, `CreateRefinancing`, `Get`, `List` |
-| `client.Proposals` | `Create`, `Get`, `List`, `SendVehicleDetails`, `SendDepositAccount`, `UploadDocument` |
+| `client.Proposals` | `Create`, `Get`, `List`, `SendVehicleDetails`, `SendDepositAccount`, `UploadDocument`, `RequestSellerNotification`, `SendSeller`, `SendSellerDecision`, `SendSellerDepositAccount`, `SendSellerCompany` |
 | `client.Webhooks` | `Create`, `List`, `Update`, `Delete` |
 | `client.V1.Simulations` | `GetFinancingRange`, `GetRefinancingRange`, `CreateFinancing`, `CreateRefinancing` (rotas v1, sem `cnpjLoja`) |
 | `client.V1.Proposals` | `Create`, `Get` (rotas v1) |
@@ -107,14 +107,52 @@ Todo método recebe `context.Context` como primeiro argumento (idiomático em Go
 
 ### O que a proposta espera de você: `PendingActions`
 
-`ProposalDetails.PendingActions()` devolve só as etapas ativas em que o responsável é o integrador (`ActionOwnerIntegrator`):
+`ProposalDetails.PendingActions()` devolve as etapas ativas em que o responsável é o integrador (`ActionOwnerIntegrator`) e, na intermediação, o aceite do vendedor:
 
-| Etapa | Ação (`Kind`) | `DocumentTypes` |
-| --- | --- | --- |
-| `ENVIO_DOCUMENTOS` (6) | `PendingActionSendDocuments` | documentos com status `Pending` |
-| `CORRECAO_DOCUMENTOS` (7) | `PendingActionCorrectDocuments` | documentos com status `Invalid` |
-| `DADOS_VEICULO` (8) | `PendingActionSendVehicleDetails` | — |
-| `CONTA_RECEBIMENTO` (5) | `PendingActionSendDepositAccount` | — |
+| Etapa | Ação (`Kind`) | Método | `DocumentTypes` |
+| --- | --- | --- | --- |
+| `ENVIO_DOCUMENTOS` (6) | `PendingActionSendDocuments` | `UploadDocument` | documentos com status `Pending` |
+| `CORRECAO_DOCUMENTOS` (7) | `PendingActionCorrectDocuments` | `UploadDocument` | documentos com status `Invalid` |
+| `DADOS_VEICULO` (8) | `PendingActionSendVehicleDetails` | `SendVehicleDetails` | — |
+| `CONTA_RECEBIMENTO` (5) do comprador | `PendingActionSendDepositAccount` | `SendDepositAccount` | — |
+| `CONTA_RECEBIMENTO` (5) do vendedor | `PendingActionSendSellerDepositAccount` | `SendSellerDepositAccount` | — |
+| `NOTIFICACAO_VENDEDOR` (3) da loja | `PendingActionNotifySeller` | `RequestSellerNotification` ou `SendSeller` | — |
+| `ACEITE_VENDEDOR` (13) do vendedor, com `ActionOwnerCustomer` | `PendingActionSendSellerDecision` | `SendSellerDecision`, só na notificação própria; na notificação pela Credicarro, aguarde o vendedor | — |
+| `DADOS_EMPRESA` (14) do vendedor lojista | `PendingActionSendSellerCompany` | `SendSellerCompany` | — |
+
+### Intermediação
+
+Na intermediação, quem vende o veículo é um terceiro, o vendedor (pessoa física ou lojista). `ProposalDetails.Intermediation` vem `true`, e `ProposalDetails.Seller` traz, além das etapas e documentos, `PersonType`, `Decision` (`SellerDecisionInformed` enquanto o vendedor não decide), `DecisionDate`, `BiometryLink` (repasse ao vendedor pessoa física na notificação própria) e `Company` (dados do lojista depois da etapa `DADOS_EMPRESA`). Para o lojista, `Seller.Document` é o CNPJ.
+
+Com a loja em `NOTIFICACAO_VENDEDOR`, avise o vendedor conforme o modo de notificação da sua organização:
+
+```go
+err = client.Proposals.RequestSellerNotification(ctx, proposalID, credicarro.SellerNotificationRequest{
+    PersonType: credicarro.SellerPersonTypeIndividual, Email: "vendedor@exemplo.com", PhoneNumber: "+55 (11) 99999-9999",
+})
+
+err = client.Proposals.SendSeller(ctx, proposalID, credicarro.Seller{
+    PersonType: credicarro.SellerPersonTypeIndividual, Name: "Maria da Silva", Cpf: "98765432100",
+    Email: "vendedor@exemplo.com", PhoneNumber: "+55 (11) 99999-9999",
+})
+err = client.Proposals.SendSellerDecision(ctx, proposalID, credicarro.SellerDecisionAccepted)
+```
+
+Na notificação pela Credicarro, use `RequestSellerNotification` **ou** `SendSeller`, não os dois; o vendedor decide pelo convite. Na notificação própria, use `SendSeller` e depois `SendSellerDecision`. O vendedor pessoa física precisa estar cadastrado antes com `Customers.Upsert`; para o lojista, use `SellerPersonTypeCompany` e `Cnpj`. O webhook avisa a decisão com `ProposalEventReasonSellerAccepted` ou `ProposalEventReasonSellerRefused`; na recusa, a loja volta a `NOTIFICACAO_VENDEDOR`.
+
+Depois do aceite, envie o que a etapa do vendedor pedir (os documentos vão em `UploadDocument` com `ProposalParticipantSeller`):
+
+```go
+err = client.Proposals.SendSellerDepositAccount(ctx, proposalID, credicarro.SellerDepositAccount{
+    HolderDocument: "98765432100", BankCode: "001", Branch: "1234", BranchDigit: "5",
+    AccountNumber: "123456", AccountDigit: "7", AccountType: credicarro.DepositAccountTypeChecking,
+})
+
+err = client.Proposals.SendSellerCompany(ctx, proposalID, credicarro.SellerCompany{
+    LegalName: "Loja Exemplo LTDA", TradeName: "Loja Exemplo", Cnpj: "11222333000181",
+    Email: "contato@exemplo.com", PhoneNumber: "+55 (11) 99999-9999", OpeningDate: "2020-01-01",
+})
+```
 
 ## Idempotência e retentativas
 
@@ -129,7 +167,8 @@ Regras que valem a pena conhecer:
 - **`Customers.Upsert` nunca recebe chave automática.** Sem chave, `POST /v1/customer/unified` é um upsert (cria ou atualiza); com chave, só cria (CPF já cadastrado => `409 Cpf.CpfAlreadyAdded`). Passe `WithIdempotencyKey` apenas se quiser o comportamento "só cria". Sem chave, a chamada **não é repetida** automaticamente.
 - **`Webhooks.Create` não aceita chave e não é repetido**, para não duplicar webhooks. Se der timeout, liste os webhooks antes de tentar de novo.
 - **`Proposals.UploadDocument`**: a API exige a chave. Persista uma por envio e reuse a mesma ao repetir esse envio; use uma chave **nova** ao reenviar a correção de um documento recusado.
-- São repetidas automaticamente: `GET`, a geração de token, `POST` com `Idempotency-Key`, `SendVehicleDetails` e `SendDepositAccount` (substituição), `Webhooks.Update` e `Webhooks.Delete`.
+- **As rotas do vendedor não usam chave.** `RequestSellerNotification`, `SendSeller`, `SendSellerDecision` e `SendSellerCompany` não são repetidas; se der timeout, consulte a proposta antes de tentar de novo.
+- São repetidas automaticamente: `GET`, a geração de token, `POST` com `Idempotency-Key`, `SendVehicleDetails`, `SendDepositAccount` e `SendSellerDepositAccount` (substituição), `Webhooks.Update` e `Webhooks.Delete`.
 - `Retry-After` (segundos ou data HTTP) é respeitado; inválido ou absurdo é ignorado, e se for maior que o orçamento restante o SDK não espera e devolve já o `*RateLimitError` com `RetryAfter`.
 - Status repetidos: `408`, `429` (respeitando `Retry-After`), `500` (`RetryOn500`, padrão `true`), `502`, `503`, `504`, falha de rede e timeout de tentativa. Outros `4xx` nunca são repetidos.
 
