@@ -171,6 +171,8 @@ func TestEnumValuesMatchTheContract(t *testing.T) {
 	check("ProposalStatusPending", int(credicarro.ProposalStatusPending), 9)
 	check("ProposalStepUndefined", int(credicarro.ProposalStepUndefined), 0)
 	check("ProposalStepProposalCompleted", int(credicarro.ProposalStepProposalCompleted), 12)
+	check("ProposalStepSellerAcceptance", int(credicarro.ProposalStepSellerAcceptance), 13)
+	check("ProposalStepCompanyDetails", int(credicarro.ProposalStepCompanyDetails), 14)
 	check("StepSituationAwaitingSubmission", int(credicarro.StepSituationAwaitingSubmission), 1)
 	check("StepSituationCanceled", int(credicarro.StepSituationCanceled), 7)
 	check("ActionOwnerNone", int(credicarro.ActionOwnerNone), 0)
@@ -191,6 +193,12 @@ func TestEnumValuesMatchTheContract(t *testing.T) {
 	}
 	if credicarro.ProposalParticipantBuyer != "COMPRADOR" || credicarro.ProposalParticipantSeller != "VENDEDOR" || credicarro.ProposalParticipantStore != "LOJA" {
 		t.Error("ProposalParticipant fora do contrato")
+	}
+	if credicarro.SellerPersonTypeIndividual != "FISICA" || credicarro.SellerPersonTypeCompany != "JURIDICA" {
+		t.Error("SellerPersonType fora do contrato")
+	}
+	if credicarro.SellerDecisionInformed != "INFORMADO" || credicarro.SellerDecisionAccepted != "ACEITO" || credicarro.SellerDecisionRefused != "RECUSADO" {
+		t.Error("SellerDecision fora do contrato")
 	}
 }
 

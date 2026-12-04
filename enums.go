@@ -142,10 +142,12 @@ const (
 	ProposalStepSignature          ProposalStep = 10 // ASSINATURA
 	ProposalStepPayment            ProposalStep = 11 // PAGAMENTO
 	ProposalStepProposalCompleted  ProposalStep = 12 // PROPOSTA_FINALIZADA
+	ProposalStepSellerAcceptance   ProposalStep = 13 // ACEITE_VENDEDOR
+	ProposalStepCompanyDetails     ProposalStep = 14 // DADOS_EMPRESA
 )
 
 func proposalStepFromInt(raw int) ProposalStep {
-	if raw >= int(ProposalStepUndefined) && raw <= int(ProposalStepProposalCompleted) {
+	if raw >= int(ProposalStepUndefined) && raw <= int(ProposalStepCompanyDetails) {
 		return ProposalStep(raw)
 	}
 	return ProposalStepUnknown
@@ -272,6 +274,8 @@ const (
 	ProposalEventReasonStatusChanged    ProposalEventReason = 1 // STATUS_ALTERADO
 	ProposalEventReasonStepsChanged     ProposalEventReason = 2 // ETAPAS_ALTERADAS
 	ProposalEventReasonDocumentsChanged ProposalEventReason = 3 // DOCUMENTOS_ALTERADOS
+	ProposalEventReasonSellerAccepted   ProposalEventReason = 4 // VENDEDOR_ACEITOU
+	ProposalEventReasonSellerRefused    ProposalEventReason = 5 // VENDEDOR_RECUSOU
 )
 
 func proposalEventReasonFromName(name string) ProposalEventReason {
@@ -282,6 +286,10 @@ func proposalEventReasonFromName(name string) ProposalEventReason {
 		return ProposalEventReasonStepsChanged
 	case "DOCUMENTOS_ALTERADOS":
 		return ProposalEventReasonDocumentsChanged
+	case "VENDEDOR_ACEITOU":
+		return ProposalEventReasonSellerAccepted
+	case "VENDEDOR_RECUSOU":
+		return ProposalEventReasonSellerRefused
 	default:
 		return ProposalEventReasonUnknown
 	}
@@ -318,6 +326,25 @@ const (
 	ProposalParticipantBuyer  ProposalParticipant = "COMPRADOR"
 	ProposalParticipantSeller ProposalParticipant = "VENDEDOR"
 	ProposalParticipantStore  ProposalParticipant = "LOJA"
+)
+
+// SellerPersonType é o tipo de pessoa do vendedor da intermediação (tipo_pessoa).
+type SellerPersonType string
+
+// Valores de SellerPersonType.
+const (
+	SellerPersonTypeIndividual SellerPersonType = "FISICA"
+	SellerPersonTypeCompany    SellerPersonType = "JURIDICA"
+)
+
+// SellerDecision é a decisão do vendedor da intermediação sobre a proposta (decisao).
+type SellerDecision string
+
+// Valores de SellerDecision.
+const (
+	SellerDecisionInformed SellerDecision = "INFORMADO"
+	SellerDecisionAccepted SellerDecision = "ACEITO"
+	SellerDecisionRefused  SellerDecision = "RECUSADO"
 )
 
 // WebhookType é o evento notificado pelo webhook (tipo).

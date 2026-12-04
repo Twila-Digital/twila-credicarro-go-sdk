@@ -286,6 +286,11 @@ var operations = []op{
 	{method: "POST", path: "/v2/proposal/{propostaId}/vehicle-detail", request: wire.VehicleDetailsRequest{}},
 	{method: "POST", path: "/v2/proposal/{propostaId}/deposit-account", request: wire.DepositAccountRequest{}},
 	{method: "POST", path: "/v2/proposal/{propostaId}/document", request: wire.DocumentUploadRequest{}, idempotency: true},
+	{method: "POST", path: "/v2/proposal/{propostaId}/seller/notification", request: wire.SellerNotificationRequest{}},
+	{method: "POST", path: "/v2/proposal/{propostaId}/seller", request: wire.SellerRequest{}},
+	{method: "POST", path: "/v2/proposal/{propostaId}/seller/decision", request: wire.SellerDecisionRequest{}},
+	{method: "POST", path: "/v2/proposal/{propostaId}/seller/deposit-account", request: wire.SellerDepositAccountRequest{}},
+	{method: "POST", path: "/v2/proposal/{propostaId}/seller/company", request: wire.SellerCompanyRequest{}},
 
 	{method: "POST", path: "/v1/proposal", request: wire.CreateProposalRequest{}, responses: map[string]interface{}{"201": wire.CreateProposalResponse{}}, idempotency: true},
 	{method: "GET", path: "/v1/proposal/{propostaId}", responses: map[string]interface{}{"200": wire.ProposalV1{}}},
@@ -387,8 +392,9 @@ func TestSharedSchemasMatch(t *testing.T) {
 	schemas := asMap(asMap(root["components"])["schemas"])
 
 	cases := map[string]interface{}{
-		"ProblemDetails": wire.ProblemDetails{},
-		"Page":           wire.Page{},
+		"ProblemDetails":   wire.ProblemDetails{},
+		"Page":             wire.Page{},
+		"ProposalV2Seller": wire.Seller{},
 	}
 	for name, typ := range cases {
 		schema, ok := schemas[name]
@@ -453,6 +459,27 @@ func TestWebhookRoutesDoNotUseIdempotencyKey(t *testing.T) {
 	}
 }
 
+func TestSellerRoutesDoNotUseIdempotencyKey(t *testing.T) {
+	root := openAPI(t)
+	for _, suffix := range []string{"", "/notification", "/decision", "/deposit-account", "/company"} {
+		o := op{method: "POST", path: "/v2/proposal/{propostaId}/seller" + suffix}
+		if parameterNames(root, operation(root, o.method, o.path))["Idempotency-Key"] {
+			t.Errorf("%s passou a aceitar Idempotency-Key — revise o retry do SDK", o.name())
+		}
+	}
+}
+
+func TestSellerRoutesSuccessStatus(t *testing.T) {
+	root := openAPI(t)
+	expected := map[string]string{"/notification": "202", "": "201", "/decision": "204", "/deposit-account": "204", "/company": "204"}
+	for suffix, status := range expected {
+		responses := asMap(operation(root, "POST", "/v2/proposal/{propostaId}/seller"+suffix)["responses"])
+		if _, ok := responses[status]; !ok {
+			t.Errorf("POST /v2/proposal/{propostaId}/seller%s deveria responder %s", suffix, status)
+		}
+	}
+}
+
 func TestEnumsDeclaredInTheSpecAreKnownToTheSDK(t *testing.T) {
 	root := openAPI(t)
 
@@ -472,6 +499,39 @@ func TestEnumsDeclaredInTheSpecAreKnownToTheSDK(t *testing.T) {
 		accounts := enumValues(requestSchema(root, "POST", "/v2/proposal/{propostaId}/deposit-account"), "tipoConta")
 		sdk = []string{string(credicarro.DepositAccountTypeChecking), string(credicarro.DepositAccountTypeSavings), string(credicarro.DepositAccountTypePayment)}
 		assertSameSet(t, "tipoConta", accounts, sdk)
+	})
+
+	t.Run("tipo_pessoa e decisao do vendedor", func(t *testing.T) {
+		people := []string{string(credicarro.SellerPersonTypeIndividual), string(credicarro.SellerPersonTypeCompany)}
+		for _, suffix := range []string{"", "/notification"} {
+			assertSameSet(t, "tipo_pessoa", enumValues(requestSchema(root, "POST", "/v2/proposal/{propostaId}/seller"+suffix), "tipo_pessoa"), people)
+		}
+
+		decisions := enumValues(requestSchema(root, "POST", "/v2/proposal/{propostaId}/seller/decision"), "decisao")
+		assertSameSet(t, "decisao (requisição)", decisions, []string{string(credicarro.SellerDecisionAccepted), string(credicarro.SellerDecisionRefused)})
+
+		accounts := enumValues(requestSchema(root, "POST", "/v2/proposal/{propostaId}/seller/deposit-account"), "tipoConta")
+		assertSameSet(t, "tipoConta do vendedor", accounts, []string{string(credicarro.DepositAccountTypeChecking), string(credicarro.DepositAccountTypeSavings), string(credicarro.DepositAccountTypePayment)})
+
+		seller := resolve(root, asMap(schemaProperties(root, responseSchema(root, "GET", "/v2/proposal/{propostaId}", "200"))["vendedor"]))
+		assertSameSet(t, "tipo_pessoa (consulta)", enumValues(seller, "tipo_pessoa"), people)
+		assertSameSet(t, "decisao (consulta)", enumValues(seller, "decisao"),
+			[]string{string(credicarro.SellerDecisionInformed), string(credicarro.SellerDecisionAccepted), string(credicarro.SellerDecisionRefused)})
+	})
+
+	t.Run("etapas da proposta v2 são reconhecidas", func(t *testing.T) {
+		schemas := asMap(asMap(root["components"])["schemas"])
+		steps := enumValues(asMap(schemas["ProposalV2ActiveStep"]), "etapa")
+		if len(steps) == 0 {
+			t.Fatal("o openapi.yaml não declara os nomes das etapas")
+		}
+		for code := range steps {
+			body := fmt.Sprintf(`{"id_proposta":"bea8d060-f93d-48eb-b6c4-45f64483cdd9","comprador":{"status_ativo":{"enum_etapa":%d}}}`, code)
+			event, err := credicarro.ParseWebhookEventUnverified([]byte(body))
+			if err != nil || event.Buyer.ActiveStep.Step == credicarro.ProposalStepUnknown {
+				t.Errorf("a etapa %d (%s) do openapi.yaml não é reconhecida pelo SDK (%v)", code, steps[code], err)
+			}
+		}
 	})
 
 	t.Run("status da proposta v2 são reconhecidos", func(t *testing.T) {
