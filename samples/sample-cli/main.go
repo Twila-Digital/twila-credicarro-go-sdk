@@ -63,6 +63,9 @@ func main() {
 			fail(err)
 		}
 		fmt.Printf("Proposta %d: %s\n", proposal.Number, proposal.StatusName)
+		if proposal.Intermediation && proposal.Seller != nil {
+			fmt.Printf("Intermediação: vendedor %s, decisão %s\n", proposal.Seller.PersonType, proposal.Seller.Decision)
+		}
 		for _, action := range proposal.PendingActions() {
 			fmt.Printf("- %s (etapa %d): %s %v\n", action.Participant, action.Step, action.Kind, action.DocumentTypes)
 		}
