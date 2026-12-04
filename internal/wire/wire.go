@@ -280,6 +280,44 @@ type DocumentUploadRequest struct {
 	Base64Content string `json:"conteudoBase64"`
 }
 
+type SellerNotificationRequest struct {
+	PersonType string `json:"tipo_pessoa"`
+	Email      string `json:"email"`
+	Phone      string `json:"celular"`
+}
+
+type SellerRequest struct {
+	PersonType string `json:"tipo_pessoa"`
+	Name       string `json:"nome"`
+	Cpf        string `json:"cpf,omitempty"`
+	Cnpj       string `json:"cnpj,omitempty"`
+	Email      string `json:"email"`
+	Phone      string `json:"celular"`
+}
+
+type SellerDecisionRequest struct {
+	Decision string `json:"decisao"`
+}
+
+type SellerDepositAccountRequest struct {
+	HolderDocument string `json:"documentoTitular"`
+	BankCode       string `json:"codigoBanco"`
+	Branch         string `json:"agencia"`
+	BranchDigit    string `json:"digitoAgencia"`
+	AccountNumber  string `json:"conta"`
+	AccountDigit   string `json:"digitoConta"`
+	AccountType    string `json:"tipoConta"`
+}
+
+type SellerCompanyRequest struct {
+	LegalName   string `json:"razao_social"`
+	TradeName   string `json:"nome_fantasia"`
+	Cnpj        string `json:"cnpj"`
+	Email       string `json:"email"`
+	Phone       string `json:"telefone"`
+	OpeningDate string `json:"data_abertura"`
+}
+
 type ActiveStep struct {
 	Step            *int   `json:"enum_etapa"`
 	StepName        string `json:"etapa"`
@@ -313,6 +351,30 @@ type Participant struct {
 	Documents      []Document      `json:"documentos"`
 }
 
+// SellerCompany é a empresa do vendedor lojista da intermediação.
+type SellerCompany struct {
+	LegalName   string `json:"razao_social"`
+	TradeName   string `json:"nome_fantasia"`
+	Cnpj        string `json:"cnpj"`
+	OpeningDate string `json:"data_abertura"`
+}
+
+// Seller é o vendedor da intermediação (cpf na pessoa física, cnpj no lojista).
+type Seller struct {
+	Cpf            string          `json:"cpf"`
+	Biometry       *int            `json:"enum_biometria"`
+	BiometryName   string          `json:"biometria"`
+	ActiveStep     *ActiveStep     `json:"status_ativo"`
+	CompletedSteps []CompletedStep `json:"etapas_concluidas"`
+	Documents      []Document      `json:"documentos"`
+	PersonType     string          `json:"tipo_pessoa"`
+	Cnpj           string          `json:"cnpj"`
+	Decision       string          `json:"decisao"`
+	DecisionDate   string          `json:"data_decisao"`
+	BiometryLink   string          `json:"link_biometria"`
+	Company        *SellerCompany  `json:"empresa"`
+}
+
 // Store é a loja de integração da proposta v2 (identificada pelo cnpj).
 type Store struct {
 	Cnpj           string          `json:"cnpj"`
@@ -322,18 +384,19 @@ type Store struct {
 }
 
 type ProposalV2 struct {
-	ProposalID    string       `json:"id_proposta"`
-	Number        int64        `json:"numero"`
-	SimulationID  string       `json:"id_simulacao"`
-	Status        *int         `json:"enum_status"`
-	StatusName    string       `json:"status"`
-	Type          string       `json:"tipo"`
-	CreatedAt     string       `json:"data_criacao"`
-	RefusalReason string       `json:"motivo_recusa,omitempty"`
-	BiometryLink  string       `json:"link_biometria,omitempty"`
-	Buyer         *Participant `json:"comprador"`
-	Seller        *Participant `json:"vendedor"`
-	Store         *Store       `json:"loja"`
+	ProposalID     string       `json:"id_proposta"`
+	Number         int64        `json:"numero"`
+	SimulationID   string       `json:"id_simulacao"`
+	Status         *int         `json:"enum_status"`
+	StatusName     string       `json:"status"`
+	Type           string       `json:"tipo"`
+	CreatedAt      string       `json:"data_criacao"`
+	RefusalReason  string       `json:"motivo_recusa,omitempty"`
+	BiometryLink   string       `json:"link_biometria,omitempty"`
+	Buyer          *Participant `json:"comprador"`
+	Seller         *Seller      `json:"vendedor"`
+	Store          *Store       `json:"loja"`
+	Intermediation bool         `json:"intermediacao"`
 }
 
 type ProposalParty struct {
@@ -399,6 +462,6 @@ type ProposalWebhookEvent struct {
 	RefusalReason string       `json:"motivo_recusa"`
 	EventDate     string       `json:"data_evento"`
 	Buyer         *Participant `json:"comprador"`
-	Seller        *Participant `json:"vendedor"`
+	Seller        *Seller      `json:"vendedor"`
 	Store         *Store       `json:"loja"`
 }

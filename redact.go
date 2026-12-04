@@ -72,6 +72,38 @@ func (d DepositAccount) String() string {
 // GoString implementa fmt.GoStringer (verbo %#v) sem dados bancários.
 func (d DepositAccount) GoString() string { return d.String() }
 
+func (r SellerNotificationRequest) String() string {
+	return fmt.Sprintf("SellerNotificationRequest{PersonType: %s, Email: %s, PhoneNumber: %s}",
+		r.PersonType, maskValue(r.Email), maskValue(r.PhoneNumber))
+}
+
+// GoString implementa fmt.GoStringer (verbo %#v) sem dados pessoais.
+func (r SellerNotificationRequest) GoString() string { return r.String() }
+
+func (s Seller) String() string {
+	return fmt.Sprintf("Seller{PersonType: %s, Name: %s, Cpf: %s, Cnpj: %s, Email: %s, PhoneNumber: %s}",
+		s.PersonType, maskValue(s.Name), maskCPF(s.Cpf), maskDocument(s.Cnpj), maskValue(s.Email), maskValue(s.PhoneNumber))
+}
+
+// GoString implementa fmt.GoStringer (verbo %#v) sem dados pessoais.
+func (s Seller) GoString() string { return s.String() }
+
+func (d SellerDepositAccount) String() string {
+	return fmt.Sprintf("SellerDepositAccount{HolderDocument: %s, BankCode: %s, Branch: %s, BranchDigit: %s, AccountNumber: %s, AccountDigit: %s, AccountType: %s}",
+		maskDocument(d.HolderDocument), d.BankCode, maskValue(d.Branch), maskValue(d.BranchDigit), maskValue(d.AccountNumber), maskValue(d.AccountDigit), d.AccountType)
+}
+
+// GoString implementa fmt.GoStringer (verbo %#v) sem dados bancários.
+func (d SellerDepositAccount) GoString() string { return d.String() }
+
+func (c SellerCompany) String() string {
+	return fmt.Sprintf("SellerCompany{LegalName: %s, TradeName: %s, Cnpj: %s, Email: %s, PhoneNumber: %s, OpeningDate: %s}",
+		c.LegalName, c.TradeName, c.Cnpj, maskValue(c.Email), maskValue(c.PhoneNumber), c.OpeningDate)
+}
+
+// GoString implementa fmt.GoStringer (verbo %#v) sem o contato da empresa.
+func (c SellerCompany) GoString() string { return c.String() }
+
 func (r CreateProposalRequest) String() string {
 	return fmt.Sprintf("CreateProposalRequest{Cpf: %s, SimulationID: %s}", maskCPF(r.Cpf), r.SimulationID)
 }
@@ -122,8 +154,9 @@ func (r ProposalDocumentUpload) GoString() string { return r.String() }
 func (d DocumentFile) GoString() string { return d.String() }
 
 func (s ProposalParticipantState) String() string {
-	return fmt.Sprintf("ProposalParticipantState{Document: %s, BiometryRaw: %d, ActiveStep: %v, CompletedSteps: %d, Documents: %d}",
-		maskDocument(s.Document), s.BiometryRaw, s.ActiveStep != nil, len(s.CompletedSteps), len(s.Documents))
+	return fmt.Sprintf("ProposalParticipantState{Document: %s, BiometryRaw: %d, ActiveStep: %v, CompletedSteps: %d, Documents: %d, PersonType: %s, Decision: %s, BiometryLink: %s, Company: %v}",
+		maskDocument(s.Document), s.BiometryRaw, s.ActiveStep != nil, len(s.CompletedSteps), len(s.Documents),
+		s.PersonType, s.Decision, maskValue(s.BiometryLink), s.Company != nil)
 }
 
 // GoString implementa fmt.GoStringer (verbo %#v) sem o documento do participante.
@@ -165,8 +198,8 @@ func (s Simulation) String() string {
 func (s Simulation) GoString() string { return s.String() }
 
 func (p ProposalDetails) String() string {
-	return fmt.Sprintf("ProposalDetails{ID: %s, Number: %d, Status: %s, Type: %s, RefusalReason: %s, BiometryLink: %s, Buyer: %s, Seller: %s, Store: %s}",
-		p.ID, p.Number, p.StatusName, p.TypeRaw, maskValue(p.RefusalReason), maskValue(p.BiometryLink),
+	return fmt.Sprintf("ProposalDetails{ID: %s, Number: %d, Status: %s, Type: %s, Intermediation: %v, RefusalReason: %s, BiometryLink: %s, Buyer: %s, Seller: %s, Store: %s}",
+		p.ID, p.Number, p.StatusName, p.TypeRaw, p.Intermediation, maskValue(p.RefusalReason), maskValue(p.BiometryLink),
 		participantString(p.Buyer), participantString(p.Seller), participantString(p.Store))
 }
 

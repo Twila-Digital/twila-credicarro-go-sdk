@@ -34,6 +34,44 @@ type DepositAccount struct {
 	AccountType   DepositAccountType
 }
 
+// SellerNotificationRequest pede à Credicarro que convide o vendedor da intermediação.
+type SellerNotificationRequest struct {
+	PersonType  SellerPersonType
+	Email       string // recebe o convite
+	PhoneNumber string // +55 (DD) 99999-9999
+}
+
+// Seller é o vendedor da intermediação informado pelo integrador.
+type Seller struct {
+	PersonType  SellerPersonType
+	Name        string // nome ou razão social, até 150 caracteres
+	Cpf         string // obrigatório na pessoa física
+	Cnpj        string // obrigatório no lojista
+	Email       string
+	PhoneNumber string // +55 (DD) 99999-9999
+}
+
+// SellerDepositAccount é a conta de recebimento do vendedor da intermediação.
+type SellerDepositAccount struct {
+	HolderDocument string // CPF do vendedor pessoa física ou CNPJ do lojista
+	BankCode       string // código COMPE, 3 dígitos
+	Branch         string // agência, até 4 dígitos, sem dígito
+	BranchDigit    string // número ou X
+	AccountNumber  string // 4 a 13 dígitos, sem dígito
+	AccountDigit   string // número ou X
+	AccountType    DepositAccountType
+}
+
+// SellerCompany são os dados da empresa do vendedor lojista.
+type SellerCompany struct {
+	LegalName   string // razão social, até 150 caracteres
+	TradeName   string // nome fantasia, até 150 caracteres
+	Cnpj        string // o mesmo do titular da conta de recebimento do vendedor
+	Email       string
+	PhoneNumber string // +55 (DD) 99999-9999
+	OpeningDate string // AAAA-MM-DD, não futura
+}
+
 // ProposalDocumentUpload descreve o envio de um documento de um participante.
 type ProposalDocumentUpload struct {
 	Participant  ProposalParticipant
@@ -164,6 +202,112 @@ func (c *ProposalsClient) UploadDocument(ctx context.Context, proposalID string,
 		Base64Content: upload.File.base64,
 	}
 	return c.api.post(ctx, "v2/proposal/"+url.PathEscape(proposalID)+"/document", wireReq, nil, ropts)
+}
+
+// RequestSellerNotification pede à Credicarro que convide o vendedor de uma proposta de
+// intermediação (POST v2/proposal/{id}/seller/notification, 202), com a loja na etapa
+// NOTIFICACAO_VENDEDOR. Só na notificação pela Credicarro; não é repetida em falhas transitórias.
+func (c *ProposalsClient) RequestSellerNotification(ctx context.Context, proposalID string, request SellerNotificationRequest) error {
+	if err := requireUUID("proposalID", proposalID); err != nil {
+		return err
+	}
+	if err := requireSellerPersonType(request.PersonType); err != nil {
+		return err
+	}
+	wireReq := wire.SellerNotificationRequest{
+		PersonType: string(request.PersonType),
+		Email:      request.Email,
+		Phone:      request.PhoneNumber,
+	}
+	return c.api.post(ctx, sellerPath(proposalID, "/notification"), wireReq, nil, noOptions)
+}
+
+// SendSeller informa o vendedor de uma proposta de intermediação (POST v2/proposal/{id}/seller,
+// 201), com a loja na etapa NOTIFICACAO_VENDEDOR. Não é repetida em falhas transitórias.
+func (c *ProposalsClient) SendSeller(ctx context.Context, proposalID string, seller Seller) error {
+	if err := requireUUID("proposalID", proposalID); err != nil {
+		return err
+	}
+	if err := requireSellerPersonType(seller.PersonType); err != nil {
+		return err
+	}
+	if seller.PersonType == SellerPersonTypeIndividual {
+		if err := requireNonEmpty("Cpf", seller.Cpf); err != nil {
+			return err
+		}
+	} else if err := requireNonEmpty("Cnpj", seller.Cnpj); err != nil {
+		return err
+	}
+	wireReq := wire.SellerRequest{
+		PersonType: string(seller.PersonType),
+		Name:       seller.Name,
+		Cpf:        seller.Cpf,
+		Cnpj:       seller.Cnpj,
+		Email:      seller.Email,
+		Phone:      seller.PhoneNumber,
+	}
+	return c.api.post(ctx, sellerPath(proposalID, ""), wireReq, nil, noOptions)
+}
+
+// SendSellerDecision registra o aceite ou a recusa do vendedor informado (POST
+// v2/proposal/{id}/seller/decision, 204), na etapa ACEITE_VENDEDOR. Só na notificação própria;
+// não é repetida em falhas transitórias.
+func (c *ProposalsClient) SendSellerDecision(ctx context.Context, proposalID string, decision SellerDecision) error {
+	if err := requireUUID("proposalID", proposalID); err != nil {
+		return err
+	}
+	if decision != SellerDecisionAccepted && decision != SellerDecisionRefused {
+		return &ConfigurationError{Message: "decision deve ser SellerDecisionAccepted ou SellerDecisionRefused."}
+	}
+	wireReq := wire.SellerDecisionRequest{Decision: string(decision)}
+	return c.api.post(ctx, sellerPath(proposalID, "/decision"), wireReq, nil, noOptions)
+}
+
+// SendSellerDepositAccount inclui ou substitui a conta de recebimento do vendedor (POST
+// v2/proposal/{id}/seller/deposit-account, 204), na etapa CONTA_RECEBIMENTO do vendedor.
+// Reenviar substitui a conta anterior, por isso a chamada pode ser repetida em falhas transitórias.
+func (c *ProposalsClient) SendSellerDepositAccount(ctx context.Context, proposalID string, account SellerDepositAccount) error {
+	if err := requireUUID("proposalID", proposalID); err != nil {
+		return err
+	}
+	wireReq := wire.SellerDepositAccountRequest{
+		HolderDocument: account.HolderDocument,
+		BankCode:       account.BankCode,
+		Branch:         account.Branch,
+		BranchDigit:    account.BranchDigit,
+		AccountNumber:  account.AccountNumber,
+		AccountDigit:   account.AccountDigit,
+		AccountType:    string(account.AccountType),
+	}
+	return c.api.post(ctx, sellerPath(proposalID, "/deposit-account"), wireReq, nil, noOptions)
+}
+
+// SendSellerCompany inclui os dados da empresa do vendedor lojista (POST
+// v2/proposal/{id}/seller/company, 204), na etapa DADOS_EMPRESA. Não é repetida em falhas transitórias.
+func (c *ProposalsClient) SendSellerCompany(ctx context.Context, proposalID string, company SellerCompany) error {
+	if err := requireUUID("proposalID", proposalID); err != nil {
+		return err
+	}
+	wireReq := wire.SellerCompanyRequest{
+		LegalName:   company.LegalName,
+		TradeName:   company.TradeName,
+		Cnpj:        company.Cnpj,
+		Email:       company.Email,
+		Phone:       company.PhoneNumber,
+		OpeningDate: company.OpeningDate,
+	}
+	return c.api.post(ctx, sellerPath(proposalID, "/company"), wireReq, nil, noOptions)
+}
+
+func sellerPath(proposalID, suffix string) string {
+	return "v2/proposal/" + url.PathEscape(proposalID) + "/seller" + suffix
+}
+
+func requireSellerPersonType(personType SellerPersonType) error {
+	if personType != SellerPersonTypeIndividual && personType != SellerPersonTypeCompany {
+		return &ConfigurationError{Message: "PersonType deve ser SellerPersonTypeIndividual ou SellerPersonTypeCompany."}
+	}
+	return nil
 }
 
 func createProposal(ctx context.Context, api *apiCaller, path string, req CreateProposalRequest, opts []RequestOption) (string, error) {

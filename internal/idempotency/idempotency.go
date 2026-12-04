@@ -62,8 +62,9 @@ func RequiresKey(method, path string) bool {
 // IsRetrySafe indica se a requisição pode ser repetida sem risco de duplicar efeitos.
 //
 // Seguras: GET/HEAD/OPTIONS; POST de token; POST com Idempotency-Key; POST de dados do
-// veículo e de conta de recebimento (semântica de substituição); PUT/DELETE de webhook.
-// Não seguras: POST v1/webhook e POST v1/customer/unified sem chave.
+// veículo e de conta de recebimento, inclusive a do vendedor (semântica de substituição);
+// PUT/DELETE de webhook.
+// Não seguras: POST v1/webhook, POST v1/customer/unified sem chave e as demais rotas do vendedor.
 func IsRetrySafe(method, path string, hasKey bool) bool {
 	p := normalize(path)
 
@@ -76,7 +77,8 @@ func IsRetrySafe(method, path string, hasKey bool) bool {
 		if hasKey || p == TokenPath {
 			return true
 		}
-		return proposalSubPath(p, "vehicle-detail") || proposalSubPath(p, "deposit-account")
+		return proposalSubPath(p, "vehicle-detail") || proposalSubPath(p, "deposit-account") ||
+			proposalSubPath(p, "seller/deposit-account")
 	default:
 		return false
 	}

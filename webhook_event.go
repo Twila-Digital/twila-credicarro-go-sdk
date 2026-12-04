@@ -188,7 +188,7 @@ func eventFromWire(w wire.ProposalWebhookEvent) *ProposalWebhookEvent {
 		RefusalReason:  w.RefusalReason,
 		EventDate:      w.EventDate,
 		Buyer:          participantFromWire(w.Buyer),
-		Seller:         participantFromWire(w.Seller),
+		Seller:         sellerFromWire(w.Seller),
 		Store:          storeFromWire(w.Store),
 	}
 

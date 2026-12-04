@@ -39,10 +39,19 @@ type ProposalDocumentState struct {
 	Reason string
 }
 
+// SellerCompanyState é a empresa do vendedor lojista, depois da etapa DADOS_EMPRESA.
+type SellerCompanyState struct {
+	LegalName string
+	TradeName string
+	Cnpj      string
+	// OpeningDate é a data de abertura, como veio da API.
+	OpeningDate string
+}
+
 // ProposalParticipantState reúne o estado de um participante (comprador, vendedor ou
 // loja) na proposta. É o mesmo tipo em ProposalDetails e no webhook de proposta.
 type ProposalParticipantState struct {
-	// Document é o CPF (comprador/vendedor) ou o CNPJ (loja).
+	// Document é o CPF (comprador/vendedor pessoa física) ou o CNPJ (loja/vendedor lojista).
 	Document string
 	// Biometry é nil quando o participante não tem biometria (ex.: loja).
 	Biometry       *BiometryStatus
@@ -51,6 +60,16 @@ type ProposalParticipantState struct {
 	ActiveStep     *ActiveStepState
 	CompletedSteps []CompletedStepState
 	Documents      []ProposalDocumentState
+	// PersonType só vem no vendedor da intermediação.
+	PersonType SellerPersonType
+	// Decision só vem no vendedor da intermediação (INFORMADO enquanto ele não decide).
+	Decision SellerDecision
+	// DecisionDate é a data da decisão do vendedor (ISO-8601, como veio da API).
+	DecisionDate string
+	// BiometryLink é o link de biometria do vendedor pessoa física.
+	BiometryLink string
+	// Company é nil fora do vendedor lojista ou antes da etapa DADOS_EMPRESA.
+	Company *SellerCompanyState
 }
 
 func activeStepFromWire(w *wire.ActiveStep) *ActiveStepState {
@@ -118,6 +137,37 @@ func participantFromWire(w *wire.Participant) *ProposalParticipantState {
 	return state
 }
 
+func sellerFromWire(w *wire.Seller) *ProposalParticipantState {
+	if w == nil {
+		return nil
+	}
+	document := w.Cpf
+	if document == "" {
+		document = w.Cnpj
+	}
+	state := participantFromWire(&wire.Participant{
+		Cpf:            document,
+		Biometry:       w.Biometry,
+		BiometryName:   w.BiometryName,
+		ActiveStep:     w.ActiveStep,
+		CompletedSteps: w.CompletedSteps,
+		Documents:      w.Documents,
+	})
+	state.PersonType = SellerPersonType(w.PersonType)
+	state.Decision = SellerDecision(w.Decision)
+	state.DecisionDate = w.DecisionDate
+	state.BiometryLink = w.BiometryLink
+	if w.Company != nil {
+		state.Company = &SellerCompanyState{
+			LegalName:   w.Company.LegalName,
+			TradeName:   w.Company.TradeName,
+			Cnpj:        w.Company.Cnpj,
+			OpeningDate: w.Company.OpeningDate,
+		}
+	}
+	return state
+}
+
 func storeFromWire(w *wire.Store) *ProposalParticipantState {
 	if w == nil {
 		return nil
@@ -149,6 +199,8 @@ type ProposalDetails struct {
 	Buyer         *ProposalParticipantState
 	Seller        *ProposalParticipantState
 	Store         *ProposalParticipantState
+	// Intermediation indica a proposta de intermediação, com um vendedor terceiro.
+	Intermediation bool
 }
 
 func proposalDetailsFromWire(w wire.ProposalV2) ProposalDetails {
@@ -163,8 +215,10 @@ func proposalDetailsFromWire(w wire.ProposalV2) ProposalDetails {
 		RefusalReason: w.RefusalReason,
 		BiometryLink:  w.BiometryLink,
 		Buyer:         participantFromWire(w.Buyer),
-		Seller:        participantFromWire(w.Seller),
+		Seller:        sellerFromWire(w.Seller),
 		Store:         storeFromWire(w.Store),
+
+		Intermediation: w.Intermediation,
 	}
 	if w.Status != nil {
 		details.Status = proposalStatusFromInt(*w.Status)
@@ -187,6 +241,14 @@ const (
 	PendingActionSendVehicleDetails PendingActionKind = "SendVehicleDetails"
 	// PendingActionSendDepositAccount — enviar a conta de recebimento (etapa CONTA_RECEBIMENTO).
 	PendingActionSendDepositAccount PendingActionKind = "SendDepositAccount"
+	// PendingActionNotifySeller — pedir a notificação do vendedor ou informá-lo (etapa NOTIFICACAO_VENDEDOR da loja).
+	PendingActionNotifySeller PendingActionKind = "NotifySeller"
+	// PendingActionSendSellerDecision — registrar a decisão do vendedor, só na notificação própria (etapa ACEITE_VENDEDOR).
+	PendingActionSendSellerDecision PendingActionKind = "SendSellerDecision"
+	// PendingActionSendSellerDepositAccount — enviar a conta de recebimento do vendedor (etapa CONTA_RECEBIMENTO do vendedor).
+	PendingActionSendSellerDepositAccount PendingActionKind = "SendSellerDepositAccount"
+	// PendingActionSendSellerCompany — enviar os dados da empresa do vendedor lojista (etapa DADOS_EMPRESA).
+	PendingActionSendSellerCompany PendingActionKind = "SendSellerCompany"
 )
 
 // PendingAction é uma ação que a proposta espera do integrador.
@@ -198,9 +260,11 @@ type PendingAction struct {
 	DocumentTypes []DocumentType
 }
 
-// PendingActions lista o que a proposta espera do integrador: só as etapas ativas com
-// ActionOwner == ActionOwnerIntegrator. Etapa 6 => SendDocuments (documentos Pending),
-// 7 => CorrectDocuments (documentos Invalid), 8 => SendVehicleDetails, 5 => SendDepositAccount.
+// PendingActions lista o que a proposta espera do integrador: as etapas ativas com
+// ActionOwner == ActionOwnerIntegrator e a ACEITE_VENDEDOR do vendedor (ActionOwnerCustomer). Etapa 6 => SendDocuments
+// (documentos Pending), 7 => CorrectDocuments (documentos Invalid), 8 => SendVehicleDetails,
+// 5 => SendDepositAccount (comprador) ou SendSellerDepositAccount (vendedor), 3 => NotifySeller,
+// 13 => SendSellerDecision (só na notificação própria) e 14 => SendSellerCompany.
 func (p *ProposalDetails) PendingActions() []PendingAction {
 	if p == nil {
 		return nil
@@ -218,12 +282,21 @@ func (p *ProposalDetails) PendingActions() []PendingAction {
 
 	for _, entry := range participants {
 		state := entry.state
-		if state == nil || state.ActiveStep == nil || state.ActiveStep.ActionOwner != ActionOwnerIntegrator {
+		if state == nil || state.ActiveStep == nil {
 			continue
 		}
 
 		step := state.ActiveStep.Step
 		action := PendingAction{Participant: entry.who, Step: step}
+		if step == ProposalStepSellerAcceptance && entry.who == ProposalParticipantSeller && state.ActiveStep.ActionOwner == ActionOwnerCustomer {
+			action.Kind = PendingActionSendSellerDecision
+			actions = append(actions, action)
+			continue
+		}
+		if state.ActiveStep.ActionOwner != ActionOwnerIntegrator {
+			continue
+		}
+
 		switch step {
 		case ProposalStepDocumentSubmission:
 			action.Kind = PendingActionSendDocuments
@@ -235,6 +308,13 @@ func (p *ProposalDetails) PendingActions() []PendingAction {
 			action.Kind = PendingActionSendVehicleDetails
 		case ProposalStepDepositAccount:
 			action.Kind = PendingActionSendDepositAccount
+			if entry.who == ProposalParticipantSeller {
+				action.Kind = PendingActionSendSellerDepositAccount
+			}
+		case ProposalStepSellerNotification:
+			action.Kind = PendingActionNotifySeller
+		case ProposalStepCompanyDetails:
+			action.Kind = PendingActionSendSellerCompany
 		default:
 			continue
 		}
